@@ -93,6 +93,8 @@
       c.depth = res.lines[0] ? res.lines[0].depth : 0;
       const samples = XQ.SAMPLES || [];
       c.samples = samples.length;
+      const bookLoaded = await XQ.Book.load();
+      c.book = bookLoaded && XQ.Book.entries ? XQ.Book.entries.size : 0; // 开局库数据是否随程序一起打包
       const game = R.parseGameText(samples[0] ? samples[0].text : '').game;
       c.sampleMoves = game.length;
       App.game = game;
@@ -100,7 +102,7 @@
       renderBoard();
       c.piecesAfter = document.querySelectorAll('#board .piece').length;
       out.ok = c.desktop && c.store === 'server' && c.pieces === 32 && c.engine === 'worker' && c.lines === 3 && c.depth >= 6 &&
-        c.samples >= 6 && c.sampleMoves === 18 && c.piecesAfter === 32;
+        c.samples >= 6 && c.sampleMoves === 18 && c.piecesAfter === 32 && c.book > 100;
     } catch (e) {
       out.error = e && e.message ? e.message : String(e);
     }
