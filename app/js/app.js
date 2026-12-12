@@ -1224,7 +1224,7 @@
           <select id="set-multipv"><option value="1">1 个（最快）</option><option value="2">2 个</option><option value="3">3 个（推荐）</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
         <div class="field"><span>浏览时每个局面的思考时间（双方各算一次）</span>
           <select id="set-livetime"><option value="300">0.3 秒（快）</option><option value="800">0.8 秒（推荐）</option><option value="2000">2 秒（更准）</option><option value="4000">4 秒（最深）</option></select></div>
-        <label class="check"><input type="checkbox" id="set-autolive"> 浏览棋谱时自动分析当前局面（红黑双方各给几个候选着法）</label>
+        <label class="check"><input type="checkbox" id="set-autolive"> 浏览棋谱时自动分析当前局面（给出当前走棋一方的几个候选着法）</label>
         <label class="check"><input type="checkbox" id="set-autoanalyze"> 导入棋谱后自动分析整局</label>
         <label class="check"><input type="checkbox" id="set-hints"> 选中棋子时显示可走位置</label>
       </div>
@@ -1350,7 +1350,7 @@
         <div class="markdown" style="line-height:1.8">
           <h4>基本用法</h4>
           <ul>
-            <li><b>看局势</b>：右侧“引擎分析”给出红、黑双方各自最好的几个走法。轮到走棋的一方排在前面并高亮，另一方是“假设轮到它走”的参考。点击某一条，可以在棋盘上逐步预演这条变化。</li>
+            <li><b>看局势</b>：右侧“引擎分析”给出当前走棋一方的几个最佳走法，带分值与变化。点击某一条，可以在棋盘上逐步预演这条变化。走出一步后，会自动换成对方的走法。</li>
             <li><b>走棋</b>：先点自己的棋子，再点落点。方向键 ← → 前后翻看，空格自动播放，F 翻转棋盘，Backspace 悔棋，Esc 退出预演。</li>
             <li><b>复盘</b>：导入棋谱后软件会自动分析整局，在“局势图”里画出局势变化——实线是实际对局，虚线是“每步都走最佳”的情况。点击曲线或“复盘要点”可跳到对应着法。</li>
             <li><b>AI 教练</b>：配置 AI 接口后，可以“点评当前局面”或给出“整局复盘建议”。请求需要联网，会把棋谱和引擎数据发送给你填写的服务商。</li>
