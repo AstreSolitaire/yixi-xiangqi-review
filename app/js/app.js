@@ -41,7 +41,6 @@
     library: []
   };
   const liveCache = new Map(); // 局面 + 行棋方 → 实时分析结果
-  const IMPOSSIBLE = { impossible: true }; // 该方正在被将军，“假设轮到它走”的局面不存在
   let board = null, graph = null, liveTimer = 0, saveTimer = 0, liveSeq = 0;
 
   /* ================================================================ 初始化 */
@@ -239,9 +238,12 @@
     if (g.headers.result && g.headers.result !== '*') meta.push(R.RESULT_TEXT[g.headers.result]);
     $('#game-meta').textContent = meta.join(' · ');
     const ev = currentEval();
-    const p = ev == null ? 0.5 : U.winProb(ev);
+    const p = U.barProb(ev);
     $('#evalbar-red').style.height = (p * 100).toFixed(1) + '%';
-    $('#evalbar-text').textContent = ev == null ? '—' : Math.round(p * 100) + '%';
+    const redSide = p >= 0.5;
+    const pct = Math.round((redSide ? p : 1 - p) * 100);
+    $('#evalbar-text').textContent = ev == null ? '—' : (redSide ? '红 ' : '黑 ') + pct + '%';
+    $('#evalbar-text').className = ev == null ? '' : redSide ? 'lead-red' : 'lead-black';
   }
 
   /* 某一方在当前局面的候选着法：优先用整局分析的结果，其次用实时分析 */
@@ -249,7 +251,6 @@
     const ply = App.ply, a = App.game.analysis, pos = App.game.positionAt(ply);
     if (a && a.points && a.points[ply] && pos.side === side) return { source: 'game', info: a.points[ply], final: true };
     const live = App.live[sideId(side)];
-    if (live && live.impossible) return { impossible: true };
     if (live && live.info) return { source: 'live', info: live.info, final: !!live.final };
     if (live && live.error) return { error: live.error };
     return {};
@@ -257,7 +258,13 @@
 
   function renderEngine() {
     if (!$('#lines-red')) return;
-    for (const side of [RED, BLACK]) renderSide(side);
+    // 只给当前走棋的一方出着法：另一方要等轮到它走时再算
+    const moving = viewPosition().side;
+    for (const side of [RED, BLACK]) {
+      const block = $('#block-' + sideId(side));
+      if (block) block.hidden = side !== moving;
+    }
+    renderSide(moving);
     const el = $('#engine-status');
     const external = Engine.labelMode() === 'external';
     const fellBack = !external && Engine.externalError && App.settings.engineMode !== 'builtin';
@@ -278,7 +285,7 @@
     const pos = viewPosition();
     const data = linesFor(side);
     const toMove = pos.side === side;
-    $('#turn-' + id).textContent = pos.isOver() ? '对局结束' : toMove ? '轮到走棋' : '假设轮到此方';
+    $('#turn-' + id).textContent = pos.isOver() ? '对局结束' : '轮到走棋';
     $('#block-' + id).classList.toggle('active', toMove && !pos.isOver());
     if (pos.isOver() && toMove) {
       box.innerHTML = `<div class="hint">${pos.inCheck() ? '已被绝杀' : '已被困毙'}，无子可走</div>`;
@@ -286,10 +293,6 @@
     }
     if (data.error) {
       box.innerHTML = `<div class="hint">${esc(data.error)}</div>`;
-      return;
-    }
-    if (data.impossible) {
-      box.innerHTML = `<div class="hint">对方正在被将军，“假设轮到它走”的局面不存在</div>`;
       return;
     }
     const info = data.info;
@@ -515,23 +518,15 @@
     liveTimer = setTimeout(() => runLive(false), 160);
   }
 
-  // 分析当前局面下双方的候选着法：先算轮到走棋的一方，再算另一方
+  // 分析当前局面的候选着法：只算轮到走棋的一方（另一方轮到它走时再算）
   function runLive(forced) {
     if (App.token || App.editing || App.preview || App.playTimer) return;
     if (!forced && !App.settings.autoLive) return;
     const ply = App.ply, pos = App.game.positionAt(ply), a = App.game.analysis;
     let changed = false;
-    for (const side of [pos.side, -pos.side]) {
+    for (const side of [pos.side]) {
       if (a && a.points && a.points[ply] && side === pos.side) continue; // 整局分析里已有
       const id = sideId(side);
-      // 另一方正在被将军时，“假设轮到它走”的局面不可能出现，不去算
-      if (side !== pos.side && B.inCheck(pos.st, -side)) {
-        if (App.live[id] !== IMPOSSIBLE) {
-          App.live[id] = IMPOSSIBLE;
-          changed = true;
-        }
-        continue;
-      }
       const key = `${pos.key}:${pos.lock}:${side}`;
       const cached = liveCache.get(key);
       if (cached) {

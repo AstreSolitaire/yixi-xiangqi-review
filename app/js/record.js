@@ -214,17 +214,19 @@
         continue;
       }
       if (ch === ';' || (ch === '/' && body[i + 1] === '/') || ch === '#') { skipLine(); continue; }
-      if (ch === '(') {
+      if (ch === '(' || ch === '（') { // 括号里是变例或注释，整段跳过；全角括号同样处理
         let depth = 0;
         while (i < n) {
-          if (body[i] === '(') depth++;
-          else if (body[i] === ')' && --depth === 0) { i++; break; }
+          const c = body[i];
+          if (c === '(' || c === '（') depth++;
+          else if ((c === ')' || c === '）') && --depth === 0) { i++; break; }
           i++;
         }
         continue;
       }
-      if (ch === '[') { // 未被识别成头信息的方括号内容，整行跳过
-        skipLine();
+      if (ch === '[') { // 方括号里的内容（时间码、没识别出的头信息）跳过，同一行的着法继续读
+        const j = body.indexOf(']', i + 1);
+        i = j < 0 ? n : j + 1;
         continue;
       }
       if (ch === '$') {
@@ -264,21 +266,44 @@
       }
       const norm = N.normalize(ch);
       const piece = N.isPieceChar(norm);
-      const ordinal = /[一二]/.test(ch) && N.isPieceChar(N.normalize(body[i + 1] || ''));
+      const ordinal = /[一二三四五六七八九1-9]/.test(norm) && N.isPieceChar(N.normalize(body[i + 1] || ''));
       if (piece || '前中后'.includes(ch) || ordinal) {
-        const rec = { type: 'move', text: body.slice(i, i + 4) };
-        i += 4;
-        const ann = /^(!!|\?\?|!\?|\?!|!|\?)/.exec(body.slice(i, i + 2).replace(/[！？]/g, c => (c === '！' ? '!' : '?')));
-        if (ann) {
-          rec.tag = ann[1];
-          i += ann[1].length;
+        // 一次取最多 4 个“像着法”的字；其间允许有空格（有的棋谱把一着写成“炮 二 平 五”），
+        // 但不会跨过非着法字符，因此不会把后面的说明文字或“$1 3.”之类吃进来
+        let j = i, len = 0, text = '';
+        while (j < n && len < 4) {
+          const c = body[j];
+          if (len > 0 && /\s/.test(c)) { j++; continue; }
+          if (!isMoveChar(c)) break;
+          text += c;
+          j++;
+          len++;
         }
-        out.push(rec);
+        if (len >= 3 && /[平进退進退]/.test(text)) {
+          i = j;
+          const rec = { type: 'move', text };
+          const ann = /^(!!|\?\?|!\?|\?!|!|\?)/.exec(body.slice(i, i + 2).replace(/[！？]/g, c => (c === '！' ? '!' : '?')));
+          if (ann) {
+            rec.tag = ann[1];
+            i += ann[1].length;
+          }
+          out.push(rec);
+          continue;
+        }
+        i++; // 不是着法（例如“后成常型”这类说明文字），逐字跳过，不当作着法
         continue;
       }
       i++;
     }
     return out;
+  }
+
+  /* 判断一个字符是否可能出现在中文着法里（棋子名、前后中、数字、方向字） */
+  function isMoveChar(ch) {
+    if (!ch) return false;
+    const norm = N.normalize(ch);
+    return N.isPieceChar(norm) || '前中后'.includes(norm) ||
+      /[一二三四五六七八九十1-9０-９平进退進退]/.test(norm);
   }
 
   const normalizeResult = value => {
@@ -298,9 +323,14 @@
    * 花括号评注、$N 与 !? 评注符号、括号内的变例（忽略）。
    * 遇到无法识别的着法会跳过并记录警告，继续尝试后面的内容。
    */
-  function parseGameText(text) {
-    const headers = {};
-    let body = String(text == null ? '' : text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+/**
+ * 解析文本棋谱。兼容 PGN 风格的头信息、中文纵线记谱（简繁/全角/红方阿拉伯数字）、ICCS 坐标、
+ * 花括号评注、$N 与 !? 评注符号、括号内的变例（忽略）。
+ * 遇到无法识别的着法会跳过并记录警告，继续尝试后面的内容。
+ */
+function parseGameText(text) {
+  const headers = {};
+  let body = String(text == null ? '' : text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     // [红方 "xxx"] 与 [红方: xxx] 两种头信息写法都接受
     body = body.replace(/^\s*\[\s*([^\]\n]+?)\s*"([^"]*)"\s*\][ \t]*$/gm, (line, name, value) => (readHeader(headers, name.replace(/[:：]\s*$/, ''), value), ''));
     body = body.replace(/^\s*\[\s*([^\]\n:：]+?)\s*[:：]\s*([^\]\n]*?)\s*\][ \t]*$/gm, (line, name, value) => (readHeader(headers, name, value), ''));
@@ -321,7 +351,8 @@
     let result = null;
     let skipped = 0;
 
-    for (const t of tokens) {
+    for (let ti = 0; ti < tokens.length; ti++) {
+      const t = tokens[ti];
       if (t.type === 'comment') {
         const last = game.moves[game.moves.length - 1];
         if (last) last.comment = (last.comment ? last.comment + ' ' : '') + t.text.trim();
@@ -338,17 +369,29 @@
         continue;
       }
       if (t.type !== 'move') continue;
-      const pos = game.position;
-      const m = N.parseMove(pos, t.text);
+
+      // 文字里被空格拆开的着法（“炮 二 平 五”）在这里拼回去
+      let text = t.text;
+      let used = 0;
+      let m = N.parseMove(game.position, text);
+      while (m < 0 && used < 3 && text.replace(/\s+/g, '').length < 6) {
+        const next = tokens[ti + used + 1];
+        if (!next || next.type !== 'move') break;
+        text += next.text;
+        used++;
+        m = N.parseMove(game.position, text);
+      }
+
       if (m < 0) {
         skipped++;
-        if (skipped <= 5) warnings.push(`第 ${game.moves.length + 1} 着「${t.text}」无法识别（此时轮到${U.sideName(pos.side)}行棋），已跳过`);
+        if (skipped <= 5) warnings.push(`第 ${game.moves.length + 1} 着「${t.text.trim()}」无法识别或不合规则（此时轮到${U.sideName(game.position.side)}行棋），已跳过`);
         if (skipped >= 20) {
           warnings.push('无法识别的内容过多，后面的内容未再读取');
           break;
         }
         continue;
       }
+      ti += used;
       const rec = game.play(m, { comment: pending, tag: t.tag });
       pending = '';
       if (rec.tag && TAG_NAMES[rec.tag]) rec.tagName = TAG_NAMES[rec.tag];

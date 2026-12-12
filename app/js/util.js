@@ -63,6 +63,15 @@
     return 1 / (1 + Math.pow(10, -score / 500));
   }
 
+  /* 左侧竖条用的比例：把极端值收在 4%~96%，胜势时也能看出条形的具体比例，
+   * 不会整条变成一个颜色；分值先夹在 ±1800 以内，避免浮点下溢。 */
+  function barProb(score) {
+    if (score == null || !isFinite(score)) return 0.5;
+    if (isMateScore(score)) return score > 0 ? 0.96 : 0.04;
+    const p = winProb(clamp(score, -1800, 1800));
+    return clamp(0.04 + p * 0.92, 0.04, 0.96);
+  }
+
   function fmtNum(n) {
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
@@ -70,6 +79,6 @@
   XQ.util = {
     MATE, MATE_BOUND, CN_NUM,
     clamp, escapeHtml, sideName,
-    scorePoints, isMateScore, mateSteps, fmtScore, scoreLabel, winProb, fmtNum
+    scorePoints, isMateScore, mateSteps, fmtScore, scoreLabel, winProb, barProb, fmtNum
   };
 })(typeof window !== 'undefined' ? window : globalThis);

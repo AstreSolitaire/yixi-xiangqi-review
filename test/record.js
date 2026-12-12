@@ -232,5 +232,36 @@ test('常见开局', () => {
   }
 });
 
+test('全角括号里的变例与注释被忽略', () => {
+  const { game, warnings } = R.parseGameText('1. 炮二平五（马8进7）马8进7（屏风马）2. 马二进三');
+  eq(warnings.length, 0, warnings.join('；'));
+  eq(game.length, 3, '着数');
+  eq(game.moves[0].notation, '炮二平五');
+});
+test('方括号（时间码、未识别头信息）不影响同一行的着法', () => {
+  const { game, warnings } = R.parseGameText('[00:01] 炮二平五 [00:03] 马8进7');
+  eq(warnings.length, 0, warnings.join('；'));
+  eq(game.length, 2, '着数');
+});
+test('被空格拆开的着法（炮 二 平 五）也能识别', () => {
+  const a = R.parseGameText('1. 炮 二 平 五 马8进7');
+  eq(a.game.length, 2, '半角空格');
+  const b = R.parseGameText('1.　炮二平五　马8进7');
+  eq(b.game.length, 2, '全角空格');
+  const c = R.parseGameText('1. 炮 二 平 五 马 8 进 7 2. 马 二 进 三');
+  eq(c.game.length, 3, '每着都带空格');
+});
+test('夹在棋谱里的说明文字不会被当成着法', () => {
+  const { game, warnings } = R.parseGameText('本局红方先手。1. 炮二平五 马8进7 2. 马二进三 车9平8 此后成常型。');
+  eq(game.length, 4, '着数');
+  eq(warnings.length, 0, '说明文字不应产生警告：' + warnings.join('；'));
+});
+test('着法不合规则时警告里写明是哪一着', () => {
+  const { warnings } = R.parseGameText('1. 炮二平五 马8进7 2. 车九进十');
+  ok(warnings.length >= 1, '应有警告');
+  ok(warnings[0].includes('第 3 着') && warnings[0].includes('车九进十'), warnings[0]);
+  ok(/不合规则|无法识别/.test(warnings[0]), '说明原因：' + warnings[0]);
+});
+
 console.log(`\n通过 ${passed}，失败 ${failed}`);
 process.exit(failed ? 1 : 0);
