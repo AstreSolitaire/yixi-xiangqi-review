@@ -318,10 +318,12 @@
     const chips = info.moves.slice(0, 5).map(m =>
       `<button class="book-mv" data-move="${m.move}" title="在棋盘上预演这一着（${m.games} 盘走过）">${esc(m.chinese)}<i>${m.share}%</i></button>`
     ).join('');
-    // 开局局面还谈不上具体开局，不显示名称
+    // 开局局面还谈不上具体开局，不显示名称；很长的变例名只显示开头，完整名称放在提示里
     const board = B.toFEN(pos.st).split(' ')[0];
     const initial = board === B.INITIAL_FEN.split(' ')[0];
-    const name = info.name && !initial ? `<span class="book-name">${esc(info.name)}</span>` : '';
+    const fullName = (info.name || '').replace(/^[A-E]\d{2}\s+/, '');
+    const shortName = fullName.length > 14 ? fullName.slice(0, 14) + '…' : fullName;
+    const name = shortName && !initial ? `<span class="book-name" title="${esc(fullName)}">${esc(shortName)}</span>` : '';
     const games = `<span class="book-games">${info.games} 盘</span>`;
     return `<div class="book-row"><span class="book-title">开局谱</span>${name}${chips}${games}</div>`;
   }
