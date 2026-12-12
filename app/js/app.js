@@ -32,6 +32,7 @@
     selected: -1,        // 选中的棋子
     targets: [],         // 选中棋子可走的着法
     preview: null,       // 在棋盘上预演的引擎变化
+    previewInfo: null,   // 预演局面的引擎分析（与棋局本身的分析互不影响）
     editing: null,       // 摆局
     settings: Object.assign({}, DEFAULTS),
     live: { red: null, black: null }, // 当前局面下双方的实时分析结果
@@ -41,7 +42,7 @@
     library: []
   };
   const liveCache = new Map(); // 局面 + 行棋方 → 实时分析结果
-  let board = null, graph = null, liveTimer = 0, saveTimer = 0, liveSeq = 0;
+  let board = null, graph = null, liveTimer = 0, saveTimer = 0, liveSeq = 0, previewSeq = 0;
 
   /* ================================================================ 初始化 */
   async function init() {
@@ -109,6 +110,15 @@
   }
 
   /* ================================================================ 当前显示的局面 */
+  /* 离开预演：丢掉预演状态与进行中的预演分析 */
+  function clearPreview() {
+    previewSeq++;
+    App.preview = null;
+    App.previewInfo = null;
+    App.selected = -1;
+    App.targets = [];
+  }
+
   function previewPosition() {
     const pv = App.preview;
     let pos = pv.base; // base 已按“轮到哪一方”换好行棋方
@@ -141,8 +151,8 @@
       board.setState({
         position: pos,
         last: prev ? [B.moveFrom(prev), B.moveTo(prev)] : null,
-        selected: -1,
-        targets: [],
+        selected: App.selected,
+        targets: App.settings.showHints ? App.targets : [],
         checkSq: pos.inCheck() ? pos.st.ks[B.sideIdx(pos.side)] : -1,
         arrow: next ? { from: B.moveFrom(next), to: B.moveTo(next) } : null
       });
@@ -200,7 +210,11 @@
 
   /* 当前局面的分值（红方视角）；还没有分析结果时为 null */
   function currentEval() {
-    if (App.preview) return App.preview.score;
+    if (App.preview) {
+      const pi = App.previewInfo;
+      if (pi && pi.info && pi.info.lines && pi.info.lines.length) return pi.info.lines[0].score;
+      return App.preview.score;
+    }
     const a = App.game.analysis;
     if (a && a.evals && a.evals[App.ply] != null) return a.evals[App.ply];
     const live = App.live[sideId(App.game.positionAt(App.ply).side)];
@@ -246,8 +260,17 @@
     $('#evalbar-text').className = ev == null ? '' : redSide ? 'lead-red' : 'lead-black';
   }
 
-  /* 某一方在当前局面的候选着法：优先用整局分析的结果，其次用实时分析 */
+  /* 某一方在当前局面的候选着法：预演时用预演局面的分析；否则优先用整局分析的结果，其次实时分析 */
   function linesFor(side) {
+    if (App.preview) {
+      const vp = previewPosition();
+      const pi = App.previewInfo;
+      if (pi && pi.key === vp.key + ':' + vp.lock && pi.side === side) {
+        if (pi.error) return { error: pi.error };
+        return pi.info ? { source: 'preview', info: pi.info, final: true } : {};
+      }
+      return {};
+    }
     const ply = App.ply, a = App.game.analysis, pos = App.game.positionAt(ply);
     if (a && a.points && a.points[ply] && pos.side === side) return { source: 'game', info: a.points[ply], final: true };
     const live = App.live[sideId(side)];
@@ -297,7 +320,9 @@
     }
     const info = data.info;
     if (!info || !info.lines || !info.lines.length) {
-      const why = App.token ? '整局分析进行中，稍后显示' : App.preview ? '预演中，按 Esc 退出' : Engine.busy ? '等待分析' : '可点击下方“分析此局面”';
+      const why = App.token ? '整局分析进行中，稍后显示'
+        : App.preview ? (Engine.busy ? '正在分析预演局面' : '可直接在棋盘上走子继续推演，按 Esc 退出')
+        : Engine.busy ? '等待分析' : '可点击下方“分析此局面”';
       box.innerHTML = (toMove ? bookRow(pos) : '') + `<div class="hint${Engine.busy || App.token ? ' busy' : ''}">${why}</div>`;
       return;
     }
@@ -310,7 +335,7 @@
         <div class="line-top"><span class="rank">${i + 1}</span><span class="mvn">${esc(names[0] || '')}</span><span class="score">${esc(U.fmtScore(l.score * side))}<span class="depth">深度 ${l.depth}</span></span></div>
         <div class="pv">${esc(names.join('　'))}</div></div>`;
     });
-    const src = data.source === 'game' ? '来自整局分析' : data.final ? '引擎分析' : '计算中';
+    const src = data.source === 'game' ? '来自整局分析' : data.source === 'preview' ? '预演局面分析' : data.final ? '引擎分析' : '计算中';
     const foot = `<div class="hint">${src} · 深度 ${info.depth}${info.nodes ? ' · ' + U.fmtNum(info.nodes) + ' 节点' : ''} · 分值以${side > 0 ? '红' : '黑'}方视角</div>`;
     box.innerHTML = (toMove ? bookRow(pos) : '') + items.join('') + foot;
   }
@@ -390,7 +415,7 @@
     App.ply = U.clamp(ply | 0, 0, App.game.length);
     App.selected = -1;
     App.targets = [];
-    App.preview = null;
+    clearPreview();
     App.live = { red: null, black: null };
     render();
     scheduleLive();
@@ -431,8 +456,20 @@
   }
 
   function onSquareTap(sq) {
+    // 预演时也能落子：在预演的这个局面上继续推演，引擎会给这个局面单独分析
     if (App.preview) {
-      exitPreview();
+      const pos = previewPosition();
+      if (pos.isOver()) return;
+      if (App.selected >= 0 && App.targets.indexOf(B.mkMove(App.selected, sq)) >= 0) return previewPlay(B.mkMove(App.selected, sq));
+      const pc = pos.piece(sq);
+      if (pc !== 0 && (pc > 0) === (pos.side > 0)) {
+        App.selected = sq;
+        App.targets = pos.legalMoves().filter(x => B.moveFrom(x) === sq);
+      } else {
+        App.selected = -1;
+        App.targets = [];
+      }
+      render();
       return;
     }
     const pos = App.game.positionAt(App.ply);
@@ -450,7 +487,7 @@
   }
 
   async function playMove(m) {
-    App.preview = null;
+    clearPreview();
     if (App.ply < App.game.length) {
       if (App.game.moves[App.ply].move === m) return goTo(App.ply + 1); // 与棋谱里已有着法相同：直接前进
       const ok = await confirmBox(`从第 ${App.ply} 着之后另走变化，会删除其后的 ${App.game.length - App.ply} 着。确定吗？`, { okText: '删除并走出这一着', danger: true });
@@ -481,31 +518,96 @@
     const data = linesFor(sideOf(id));
     const line = data.info && data.info.lines[rank];
     if (!line) return;
-    App.preview = { basePly: App.ply, base: App.game.positionAt(App.ply).withSide(sideOf(id)), side: sideOf(id), rank, pv: line.pv.slice(), score: line.score, index: 0 };
+    // 已经在预演中：从当前预演局面接着推演（点击候选着法，相当于换成这一路变化继续看）
+    const base = App.preview ? previewPosition() : App.game.positionAt(App.ply).withSide(sideOf(id));
+    App.preview = { basePly: App.ply, base, side: sideOf(id), rank, pv: line.pv.slice(), score: line.score, index: 0 };
+    App.previewInfo = null;
     App.selected = -1;
     App.targets = [];
     render();
+    analyzePreview();
   }
 
   /* 预演一着开局谱着法（只有一步，可以在棋盘上逐步前进） */
   function startBookPreview(move) {
-    const pos = App.game.positionAt(App.ply);
+    const pos = App.preview ? previewPosition() : App.game.positionAt(App.ply);
     if (!pos.isLegal(move)) return;
-    App.preview = { basePly: App.ply, base: pos, side: pos.side, rank: -1, pv: [move], score: null, index: 0 };
+    App.preview = { basePly: App.ply, base: pos, side: pos.side, rank: -1, pv: [move], score: App.preview ? App.preview.score : null, index: 0 };
+    App.previewInfo = null;
     App.selected = -1;
     App.targets = [];
     render();
+    analyzePreview();
   }
+
+  /* 预演时在棋盘上走一着：顺着引擎变化前进，或者另走一着（截断后面的变化），然后分析新局面 */
+  function previewPlay(move) {
+    const pv = App.preview;
+    if (!pv) return;
+    const pos = previewPosition();
+    if (!pos.isLegal(move)) return;
+    if (pv.index < pv.pv.length && pv.pv[pv.index] === move) {
+      pv.index += 1;
+    } else {
+      pv.pv = pv.pv.slice(0, pv.index).concat([move]);
+      pv.index = pv.pv.length;
+    }
+    App.selected = -1;
+    App.targets = [];
+    App.previewInfo = null;
+    render();
+    analyzePreview();
+  }
+
+  /* 分析预演局面（与棋局本身的分析分开存放，退出预演就丢弃） */
+  async function analyzePreview() {
+    const pv = App.preview;
+    if (!pv) return;
+    const pos = previewPosition();
+    const key = pos.key + ':' + pos.lock;
+    if (pos.isOver()) {
+      App.previewInfo = null;
+      render();
+      return;
+    }
+    const seq = ++previewSeq;
+    App.previewInfo = null;
+    render();
+    try {
+      const res = await Engine.analyze({
+        position: pos,
+        multiPv: App.settings.multiPv,
+        timeMs: App.settings.liveTime,
+        history: historyUntil(App.ply)
+      });
+      if (seq !== previewSeq || !App.preview) return;
+      App.previewInfo = { key, side: pos.side, info: { depth: res.depth, nodes: res.nodes, lines: res.lines } };
+      if (res.lines.length) App.preview.score = res.lines[0].score;
+    } catch (e) {
+      if (seq !== previewSeq || !App.preview || e === Engine.CANCELLED) return;
+      App.previewInfo = { key, side: pos.side, error: '分析失败：' + (e && e.message ? e.message : e) };
+    }
+    render();
+  }
+
   function stepPreview(d) {
     const pv = App.preview;
     if (!pv) return;
-    pv.index = U.clamp(pv.index + d, 0, pv.pv.length);
+    const next = U.clamp(pv.index + d, 0, pv.pv.length);
+    if (next === pv.index) return;
+    pv.index = next;
+    App.selected = -1;
+    App.targets = [];
+    App.previewInfo = null;
     render();
+    analyzePreview();
   }
   function exitPreview() {
     if (!App.preview) return;
-    App.preview = null;
+    clearPreview();
+    Engine.cancel();
     render();
+    scheduleLive(); // 回到棋局局面，按需重新分析
   }
 
   /* ================================================================ 实时分析 */
@@ -607,7 +709,7 @@
     Engine.cancel();
     const token = { cancelled: false };
     App.token = token;
-    App.preview = null;
+    clearPreview();
     App.live = { red: null, black: null };
     setAnalysisUI(true, 0, App.game.length);
     renderEngine();
@@ -651,7 +753,7 @@
     App.game = game;
     App.ply = game.length;
     App.selected = -1;
-    App.preview = null;
+    clearPreview();
     App.live = { red: null, black: null };
     graph.setData(game.analysis || null);
     render();
@@ -1352,7 +1454,7 @@
         <div class="markdown" style="line-height:1.8">
           <h4>基本用法</h4>
           <ul>
-            <li><b>看局势</b>：右侧“引擎分析”给出当前走棋一方的几个最佳走法，带分值与变化。点击某一条，可以在棋盘上逐步预演这条变化。走出一步后，会自动换成对方的走法。</li>
+            <li><b>看局势</b>：右侧“引擎分析”给出当前走棋一方的几个最佳走法，带分值与变化。点击某一条，可以在棋盘上逐步预演这条变化；预演时也可以直接走子换一条路，引擎会对预演局面单独分析。走出一步后，会自动换成对方的走法。</li>
             <li><b>走棋</b>：先点自己的棋子，再点落点。方向键 ← → 前后翻看，空格自动播放，F 翻转棋盘，Backspace 悔棋，Esc 退出预演。</li>
             <li><b>复盘</b>：导入棋谱后软件会自动分析整局，在“局势图”里画出局势变化——实线是实际对局，虚线是“每步都走最佳”的情况。点击曲线或“复盘要点”可跳到对应着法。</li>
             <li><b>AI 教练</b>：配置 AI 接口后，可以“点评当前局面”或给出“整局复盘建议”。请求需要联网，会把棋谱和引擎数据发送给你填写的服务商。</li>
