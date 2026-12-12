@@ -4,7 +4,9 @@
   const XQ = (root.XQ = root.XQ || {});
   const B = XQ.board;
 
-  const CELL = 100, MARGIN = 50, W = 900, H = 1000;
+  // 棋盘坐标系：四周留出边框，上下两边用来写纵线编号
+  const CELL = 100, MARGIN = 90, W = 2 * MARGIN + 8 * CELL, H = 2 * MARGIN + 9 * CELL;
+  const LABEL_Y = 26, LABEL_BOTTOM_Y = H - 26;
   // 棋子上印的是传统写法
   const CHARS = { 1: '帥', 2: '仕', 3: '相', 4: '傌', 5: '俥', 6: '炮', 7: '兵', '-1': '將', '-2': '士', '-3': '象', '-4': '馬', '-5': '車', '-6': '砲', '-7': '卒' };
   // 炮位与兵位的定位记号
@@ -30,7 +32,22 @@
     return `<g class="mark">${s}</g>`;
   }
 
-  function boardSvg() {
+  /* 纵线编号：上方是坐在上面一方的线路号，下方是另一方。
+   * 红方用汉字（一~九），黑方用阿拉伯数字（1~9），各自从自己的右手边数起。 */
+  function coordLabels(flipped) {
+    const top = flipped ? B.RED : B.BLACK;
+    const bottom = flipped ? B.BLACK : B.RED;
+    const label = (side, c) => (side === B.RED ? XQ.util.CN_NUM[8 - c] : String(c + 1));
+    let s = '';
+    for (let k = 0; k < 9; k++) {
+      const c = flipped ? 8 - k : k; // 屏幕第 k 列对应的棋盘列
+      s += `<text class="coord" x="${x(k)}" y="${LABEL_Y}">${label(top, c)}</text>`;
+      s += `<text class="coord" x="${x(k)}" y="${LABEL_BOTTOM_Y}">${label(bottom, c)}</text>`;
+    }
+    return s;
+  }
+
+  function boardSvg(flipped) {
     let s = '';
     for (let r = 0; r < 10; r++) s += `<line x1="${x(0)}" y1="${y(r)}" x2="${x(8)}" y2="${y(r)}"/>`;
     for (let c = 0; c < 9; c++) {
@@ -41,6 +58,7 @@
     s += `<line x1="${x(3)}" y1="${y(7)}" x2="${x(5)}" y2="${y(9)}"/><line x1="${x(5)}" y1="${y(7)}" x2="${x(3)}" y2="${y(9)}"/>`;
     for (const [r, c] of MARKS) s += marker(r, c);
     s += `<text class="river" x="${x(2)}" y="${y(4.5)}">楚 河</text><text class="river" x="${x(6)}" y="${y(4.5)}">汉 界</text>`;
+    s += coordLabels(!!flipped);
     s += `<rect class="frame" x="${x(0) - 7}" y="${y(0) - 7}" width="${8 * CELL + 14}" height="${9 * CELL + 14}" rx="5"/>`;
     return s;
   }
@@ -64,9 +82,10 @@
       this.state = null;
       container.classList.add('board');
       container.innerHTML =
-        `<svg class="board-grid" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${boardSvg()}</svg>` +
+        `<svg class="board-grid" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${boardSvg(false)}</svg>` +
         `<svg class="board-overlay" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"></svg>` +
         '<div class="pieces"></div>';
+      this.grid = container.querySelector('.board-grid');
       this.overlay = container.querySelector('.board-overlay');
       this.layer = container.querySelector('.pieces');
       container.addEventListener('click', e => {
@@ -84,6 +103,7 @@
 
     setFlipped(flipped) {
       this.flipped = !!flipped;
+      if (this.grid) this.grid.innerHTML = boardSvg(this.flipped); // 上下两边的线路号要跟着换边
       this.render();
     }
 
@@ -129,7 +149,7 @@
         const p = this.point(sq);
         const cls = ['piece', pc > 0 ? 'red' : 'black'];
         if (st.selected === sq) cls.push('sel');
-        if (st.checkSq === sq) cls.push('check');
+        if (st.checkSq === sq) cls.push('in-check'); // 只作标记，不改变任何外观
         if (marked.has(sq)) cls.push(marked.get(sq));
         html += `<div class="${cls.join(' ')}" style="left:${(p.x / W) * 100}%;top:${(p.y / H) * 100}%">${CHARS[pc]}</div>`;
       }
@@ -165,4 +185,5 @@
   }
 
   XQ.BoardUI = BoardUI;
+  BoardUI.RATIO = W / H; // 宽高比，界面按它算棋盘尺寸
 })(typeof window !== 'undefined' ? window : globalThis);

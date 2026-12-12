@@ -374,11 +374,12 @@
   function layoutBoard() {
     const wrap = $('#board-wrap');
     if (!wrap || !board) return;
-    const w = Math.max(200, Math.min(wrap.clientWidth, wrap.clientHeight * 0.9));
+    const ratio = XQ.BoardUI.RATIO || 0.9;
+    const w = Math.max(200, Math.min(wrap.clientWidth, wrap.clientHeight * ratio));
     const el = $('#board');
     el.style.width = w + 'px';
-    el.style.height = w / 0.9 + 'px';
-    $('.evalbar').style.height = w / 0.9 + 'px';
+    el.style.height = w / ratio + 'px';
+    $('.evalbar').style.height = w / ratio + 'px';
     board.layout();
   }
 
