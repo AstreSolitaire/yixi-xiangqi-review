@@ -105,11 +105,13 @@
     return { version: VERSION, multiPv: opts.multiPv, timeMs: opts.timeMs, createdAt: Date.now(), points, evals, moves, stats };
   }
 
-  /* 把变例（着法编码序列）转换成中文记谱。side 用于“假设轮到另一方走”的变化（默认取该局面轮到的一方） */
-  function describePv(game, ply, pv, limit, side) {
+  /* 把变例（着法编码序列）转换成中文记谱。
+   * base 是变化的起点局面（默认取棋谱第 ply 着之后的局面），预演时传入预演局面；
+   * side 用于“假设轮到另一方走”的变化，只在没有给 base 时生效。 */
+  function describePv(game, ply, pv, limit, side, base) {
     const out = [];
-    let pos = game.positionAt(ply);
-    if (side && side !== pos.side) pos = pos.withSide(side);
+    let pos = base || game.positionAt(ply);
+    if (!base && side && side !== pos.side) pos = pos.withSide(side);
     for (const m of pv.slice(0, limit || 99)) {
       if (!pos.isLegal(m)) break;
       out.push(N.moveToChinese(pos.st.sq, pos.side, m));

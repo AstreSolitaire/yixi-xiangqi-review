@@ -327,8 +327,10 @@
       return;
     }
     const pv = App.preview;
+    // 预演时变化要从预演局面开始翻译，否则着法会对不上、显示不出名字
+    const from = pv ? previewPosition() : null;
     const items = info.lines.map((l, i) => {
-      const names = Analysis.describePv(App.game, App.ply, l.pv, 12, side);
+      const names = Analysis.describePv(App.game, App.ply, l.pv, 12, side, from);
       const on = pv && pv.side === side && pv.rank === i;
       // 分值按走棋方视角显示（+ 表示这一方好），与“谁排在上面”一致
       return `<div class="line ${id}${on ? ' previewing' : ''}" data-side="${id}" data-rank="${i}" title="点击在棋盘上预演这条变化">
@@ -366,7 +368,7 @@
       return;
     }
     bar.hidden = false;
-    const names = Analysis.describePv(App.game, pv.basePly, pv.pv, 40, pv.side);
+    const names = Analysis.describePv(App.game, pv.basePly, pv.pv, 40, pv.side, pv.base);
     $('#preview-pv').innerHTML = names.map((t, i) => `<span class="${i < pv.index ? 'done' : i === pv.index ? 'now' : ''}">${esc(t)}</span>`).join('');
     const now = $('#preview-pv .now');
     if (now) reveal($('#preview-pv'), now);
