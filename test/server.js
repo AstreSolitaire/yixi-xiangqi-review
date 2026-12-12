@@ -231,6 +231,35 @@ async function main() {
     ok(err.network === true && /无法连接/.test(err.message), err.message);
   });
 
+  console.log('\n[外部引擎接口]');
+  await test('引擎状态：返回是否找到引擎、路径来源', async () => {
+    const r = await request(port, { path: '/api/engine/status' });
+    eq(r.status, 200, '状态码');
+    const info = JSON.parse(r.body);
+    eq(typeof info.available, 'boolean', 'available 是布尔值');
+    ok('exe' in info && 'source' in info, '包含路径与来源字段');
+  });
+  await test('引擎状态：路径不存在时不报错，只是不可用', async () => {
+    const r = await request(port, { path: '/api/engine/status?path=' + encodeURIComponent(path.join(os.tmpdir(), 'no-such-engine')) });
+    eq(r.status, 200, '状态码');
+    eq(JSON.parse(r.body).available, false, '不可用');
+  });
+  await test('引擎分析：局面无效时返回 400，不会启动进程', async () => {
+    const r = await postJson(port, '/api/engine/analyze', { fen: 'not-a-fen' });
+    eq(r.status, 400, '状态码');
+    ok(/局面数据无效/.test(JSON.parse(r.body).error.message), '错误说明');
+  });
+  await test('引擎分析：只接受 JSON 请求', async () => {
+    const r = await request(port, { method: 'POST', path: '/api/engine/analyze', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'fen=x' });
+    eq(r.status, 415, '状态码');
+  });
+  await test('引擎分析：找不到引擎时给出可读错误（HTTP 200 + error）', async () => {
+    const r = await postJson(port, '/api/engine/analyze', { fen: 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1', path: path.join(os.tmpdir(), 'no-such-engine.exe') });
+    eq(r.status, 200, '状态码');
+    const body = JSON.parse(r.body);
+    ok(body.error && /没有找到可用的外部引擎|只支持皮卡鱼/.test(body.error.message), body.error && body.error.message);
+  });
+
   console.log('\n[启动与端口复用]');
   await test('startServer：首选端口被本程序占用时直接复用，被别的程序占用时换端口', async () => {
     const { startServer } = require('../lib/server');

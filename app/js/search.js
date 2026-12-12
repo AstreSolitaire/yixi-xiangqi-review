@@ -30,7 +30,8 @@
     moveBuf: Array.from({ length: MAX_PLY + 2 }, () => new Int16Array(256)),
     scoreBuf: Array.from({ length: MAX_PLY + 2 }, () => new Int32Array(256)),
     pathKey: new Int32Array(MAX_PLY + 2), pathLock: new Int32Array(MAX_PLY + 2), nullPly: new Uint8Array(MAX_PLY + 2),
-    histKey: null, histLock: null, qRoot: 0, histFilter: new Uint8Array(65536)
+    histKey: null, histLock: null, qRoot: 0, histFilter: new Uint8Array(65536),
+    aspLow: -INF, aspHigh: INF, aspFails: 0
   };
 
   const sideIndex = side => (side > 0 ? 0 : 1);
@@ -75,6 +76,9 @@
     S.cur = [];
     S.last = [];
     S.final = [];
+    S.aspLow = -INF;
+    S.aspHigh = INF;
+    S.aspFails = 0;
     S.mate = legal.length === 0;
     S.phase = legal.length ? 'search' : 'done';
     S.dirty = true;
@@ -97,10 +101,10 @@
     let score;
     try {
       if (S.ci === 0) {
-        score = -search(depth, -INF, -S.alpha, 1, true);
+        score = -search(depth, -S.aspHigh, -S.alpha, 1, true);
       } else {
         score = -search(depth, -S.alpha - 1, -S.alpha, 1, false);
-        if (score > S.alpha) score = -search(depth, -INF, -S.alpha, 1, true);
+        if (score > S.alpha) score = -search(depth, -S.aspHigh, -S.alpha, 1, true);
       }
     } catch (e) {
       B.unmakeMove(st, cand.move, cap);
@@ -110,6 +114,8 @@
     B.unmakeMove(st, cand.move, cap);
 
     cand.order = score;
+    // 渴望窗口收窄后，有的候选可能整体低于窗口下界：仍要记下这一行的最好结果，否则这一行就空了
+    if (!S.lineBest || score > S.lineBest.score) S.lineBest = { move: cand.move, score, depth: S.iter, pv: extractPv(cand.move) };
     if (score > S.alpha) {
       S.alpha = score;
       S.best = { move: cand.move, score, depth: S.iter, pv: extractPv(cand.move) };
@@ -122,24 +128,61 @@
   function setupLine() {
     const excluded = new Set(S.cur.map(r => r.move));
     S.cands = S.rootMoves.filter(r => !excluded.has(r.move)).sort((a, b) => b.order - a.order);
-    S.alpha = -INF;
+    S.alpha = S.aspLow;
     S.best = null;
+    S.lineBest = null;
+  }
+
+  /* 新一层开始前，围绕上一层的最优分设一个很窄的窗口（渴望窗口）：
+   * 绝大多数时候分数不会跳出这个范围，需要判断的着法少得多，同样的时间能多算一两层。 */
+  function startIteration() {
+    const prev = S.last[0];
+    const narrow = prev && S.iter > 2 && !U.isMateScore(prev.score) && S.aspFails < 2;
+    if (narrow) {
+      S.aspLow = prev.score - 50;
+      S.aspHigh = prev.score + 50;
+    } else {
+      S.aspLow = -INF;
+      S.aspHigh = INF;
+    }
+    S.cur = [];
+    S.line = 0;
   }
 
   function endLine() {
-    S.cur.push(S.best);
+    const row = S.best || S.lineBest;
+    if (!row) { // 理论上不会发生；兜底避免把空结果写进候选列表
+      S.ci = 0;
+      S.line = 0;
+      S.cur = [];
+      return;
+    }
+    S.cur.push(row);
     S.line++;
     S.ci = 0;
     S.dirty = true;
     if (S.line >= S.multiPv || S.cur.length >= S.rootMoves.length) {
+      // 渴望窗口失败：本层结果不可信，放宽窗口把同一层重算一遍
+      const top = S.cur[0];
+      const failed = top && S.aspHigh < INF && (top.score <= S.aspLow || top.score >= S.aspHigh);
+      if (failed && !S.stopped) {
+        S.aspFails++;
+        S.aspLow = Math.max(-INF, S.aspLow - 400);
+        S.aspHigh = Math.min(INF, S.aspHigh + 400);
+        S.cur = [];
+        S.line = 0;
+        return;
+      }
+      S.aspFails = 0;
       S.last = S.cur;
       S.cur = [];
       S.line = 0;
       S.iter++;
       // 已找到不长于当前深度的连杀，再加深也不会更短
-      const top = S.last[0];
-      if (U.isMateScore(top.score) && MATE - Math.abs(top.score) <= top.depth) S.stopped = true;
+      const bestNow = S.last[0];
+      if (bestNow && U.isMateScore(bestNow.score) && MATE - Math.abs(bestNow.score) <= bestNow.depth) S.stopped = true;
       if (S.iter > S.depthLimit) S.stopped = true;
+      startIteration();
     }
   }
 
@@ -305,6 +348,8 @@
     scoreMoves(st, list, n, ttMove, ply);
     const pvHere = beta - alpha > 1;
     const futility = !pvHere && !checked && depth <= 2 && staticEval + 120 * depth <= alpha;
+    // 后期着法裁剪：安静着法在浅层基本不会翻转局面，排在很后面时直接不再搜索
+    const lateLimit = !pvHere && !checked ? 4 + depth * 3 : Infinity;
     let best = -INF, bestMove = 0, legal = 0, raised = false;
 
     for (let i = 0; i < n; i++) {
@@ -312,6 +357,7 @@
       const m = list[i];
       const isCap = st.sq[(m >> 7) & 127] !== 0;
       if (futility && !isCap && legal > 0) continue;
+      if (!isCap && legal >= lateLimit) continue;
 
       const cap = B.makeMove(st, m);
       if (B.moverInCheck(st)) {
@@ -399,9 +445,17 @@
     for (let i = 0; i < n; i++) {
       pickBest(list, S.scoreBuf[ply], i, n);
       const m = list[i];
-      if (!checked && stand + E.VAL[Math.abs(st.sq[(m >> 7) & 127])] + 80 <= alpha) continue;
+      const from = m & 127, to = (m >> 7) & 127;
+      const victim = st.sq[to];
+      if (!checked && stand + E.VAL[Math.abs(victim)] + 80 <= alpha) continue;
+      const attackerVal = E.VAL[Math.abs(st.sq[from])];
       const cap = B.makeMove(st, m);
       if (B.moverInCheck(st)) {
+        B.unmakeMove(st, m, cap);
+        continue;
+      }
+      // 明显吃亏的兑子（用小子吃有保护的大子）不再展开：这正是静态搜索里最容易爆炸的地方
+      if (!checked && victim !== 0 && E.VAL[Math.abs(victim)] + 60 < attackerVal && B.isAttacked(st, to, st.side)) {
         B.unmakeMove(st, m, cap);
         continue;
       }

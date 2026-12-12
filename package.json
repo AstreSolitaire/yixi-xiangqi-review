@@ -17,9 +17,11 @@
   "scripts": {
     "start": "electron .",
     "serve": "node lib/start.js",
-    "test": "node test/run.js && node test/record.js && node test/server.js && node test/llm.js",
+    "test": "node test/run.js && node test/record.js && node test/server.js && node test/book.js && node test/llm.js",
     "icon": "node tools/make-icon.js",
     "samples": "node tools/gen-samples.js",
+    "book": "node tools/build-book.js",
+    "compare": "node tools/compare-engine.js",
     "dist": "electron-builder --win"
   },
   "devDependencies": {

@@ -34,12 +34,14 @@
     return Math.max(1, Math.ceil(plies / 2));
   }
 
-  /* 列表用的短分数：+4.5 / -1.2 / 0.0 / 3步杀 */
+  /* 列表用的短分数：+4.5 / -1.2 / 0.0 / 3步杀
+   * 胜负已定时引擎（尤其皮卡鱼）会给很大的分值，这里封顶到 20 分，免得出现 +100.0 这种数字 */
   function fmtScore(score) {
     if (score >= MATE_BOUND) return mateSteps(score) + '步杀';
     if (score <= -MATE_BOUND) return '-' + mateSteps(score) + '步杀';
-    const v = scorePoints(score);
-    return (v > 0 ? '+' : '') + v.toFixed(1);
+    const v = clamp(scorePoints(score), -20, 20);
+    const text = Math.abs(v).toFixed(1);
+    return (v > 0 ? '+' : v < 0 ? '-' : '') + text;
   }
 
   function scoreLabel(score) {

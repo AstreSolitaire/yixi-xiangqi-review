@@ -20,6 +20,7 @@
 
   const DEFAULTS = {
     multiPv: 3, liveTime: 800, autoLive: true, autoAnalyze: true, analysisTime: 400, showHints: true,
+    engineMode: 'auto', enginePath: '', showBook: true,
     apiPreset: LLM.PRESETS[0].id, apiBaseUrl: LLM.PRESETS[0].baseUrl, apiModel: LLM.PRESETS[0].model,
     apiKey: '', rememberKey: true, apiExtra: ''
   };
@@ -40,6 +41,7 @@
     library: []
   };
   const liveCache = new Map(); // 局面 + 行棋方 → 实时分析结果
+  const IMPOSSIBLE = { impossible: true }; // 该方正在被将军，“假设轮到它走”的局面不存在
   let board = null, graph = null, liveTimer = 0, saveTimer = 0, liveSeq = 0;
 
   /* ================================================================ 初始化 */
@@ -53,11 +55,21 @@
     graph = new XQ.EvalGraph($('#eval-graph'), { onSeek: ply => goTo(ply) });
     bind();
     syncSettingsUI();
+    Engine.configure({ mode: App.settings.engineMode, path: App.settings.enginePath });
+    // 开局库和外部引擎都要联网/读文件，失败不影响其他功能
+    XQ.Book.load().then(ok => {
+      if (ok) render();
+    });
+    await Engine.probe();
     render();
     layoutBoard();
     window.addEventListener('resize', layoutBoard);
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBoard).observe($('#board-wrap'));
-    if (Desktop && Desktop.isSmoke) return smokeTest().finally(() => Desktop.ready());
+    if (Desktop && Desktop.isSmoke) {
+      // 自检只跑内置引擎，避免依赖本机是否装了外部引擎
+      Engine.configure({ mode: 'builtin' });
+      return smokeTest().finally(() => Desktop.ready());
+    }
     // 浏览器模式下，本地服务靠这个心跳判断界面是否还开着（见 lib/start.js）
     else if (Store.mode === 'server') setInterval(() => fetch('api/ping', { cache: 'no-store' }).catch(() => {}), 60000);
     scheduleLive(); // 一打开就给出开局局面下双方的候选着法
@@ -235,6 +247,7 @@
     const ply = App.ply, a = App.game.analysis, pos = App.game.positionAt(ply);
     if (a && a.points && a.points[ply] && pos.side === side) return { source: 'game', info: a.points[ply], final: true };
     const live = App.live[sideId(side)];
+    if (live && live.impossible) return { impossible: true };
     if (live && live.info) return { source: 'live', info: live.info, final: !!live.final };
     if (live && live.error) return { error: live.error };
     return {};
@@ -244,9 +257,16 @@
     if (!$('#lines-red')) return;
     for (const side of [RED, BLACK]) renderSide(side);
     const el = $('#engine-status');
+    const external = Engine.labelMode() === 'external';
+    const fellBack = !external && Engine.externalError && App.settings.engineMode !== 'builtin';
     el.textContent = App.token ? '正在分析整局…'
       : Engine.busy && !App.preview ? '引擎思考中…'
-      : Engine.mode === 'local' ? '引擎就绪（兼容模式）' : '引擎就绪';
+      : external ? '外部引擎：' + (Engine.name || '皮卡鱼')
+      : fellBack ? '内置引擎就绪（外部引擎不可用）'
+      : Engine.mode === 'local' ? '内置引擎就绪（兼容模式）'
+      : '内置引擎就绪';
+    el.title = external ? '由本地服务托管的 UCI 引擎，可在“设置 → 引擎”中切换'
+      : Engine.externalError ? '外部引擎不可用：' + Engine.externalError : '';
     $('#btn-analyze-now').disabled = !!App.token || !!App.preview;
   }
 
@@ -266,10 +286,14 @@
       box.innerHTML = `<div class="hint">${esc(data.error)}</div>`;
       return;
     }
+    if (data.impossible) {
+      box.innerHTML = `<div class="hint">对方正在被将军，“假设轮到它走”的局面不存在</div>`;
+      return;
+    }
     const info = data.info;
     if (!info || !info.lines || !info.lines.length) {
       const why = App.token ? '整局分析进行中，稍后显示' : App.preview ? '预演中，按 Esc 退出' : Engine.busy ? '等待分析' : '可点击下方“分析此局面”';
-      box.innerHTML = `<div class="hint${Engine.busy || App.token ? ' busy' : ''}">${why}</div>`;
+      box.innerHTML = (toMove ? bookRow(pos) : '') + `<div class="hint${Engine.busy || App.token ? ' busy' : ''}">${why}</div>`;
       return;
     }
     const pv = App.preview;
@@ -281,7 +305,23 @@
         <div class="pv">${esc(names.join('　'))}</div></div>`;
     });
     const src = data.source === 'game' ? '来自整局分析' : data.final ? '引擎分析' : '计算中';
-    box.innerHTML = items.join('') + `<div class="hint">${src} · 深度 ${info.depth}${info.nodes ? ' · ' + U.fmtNum(info.nodes) + ' 节点' : ''}</div>`;
+    const foot = `<div class="hint">${src} · 深度 ${info.depth}${info.nodes ? ' · ' + U.fmtNum(info.nodes) + ' 节点' : ''}</div>`;
+    box.innerHTML = (toMove ? bookRow(pos) : '') + items.join('') + foot;
+  }
+
+  /* 开局谱：这个局面在收录的大师对局里大家怎么走（数据见 tools/build-book.js） */
+  function bookRow(pos) {
+    if (App.settings.showBook === false || !XQ.Book || !XQ.Book.entries) return '';
+    const info = XQ.Book.lookup(pos);
+    if (!info) return '';
+    const chips = info.moves.slice(0, 5).map(m =>
+      `<button class="book-mv" data-move="${m.move}" title="在棋盘上预演这一着（${m.games} 盘走过）">${esc(m.chinese)}<i>${m.share}%</i></button>`
+    ).join('');
+    // 开局局面还谈不上具体开局，不显示名称
+    const board = B.toFEN(pos.st).split(' ')[0];
+    const initial = board === B.INITIAL_FEN.split(' ')[0];
+    const name = info.name && !initial ? `<span class="book-name">${esc(info.name)}</span>` : '';
+    return `<div class="book-row"><span class="book-title">开局谱</span>${name}${chips}</div>`;
   }
 
   function renderPreviewBar() {
@@ -435,6 +475,16 @@
     App.targets = [];
     render();
   }
+
+  /* 预演一着开局谱着法（只有一步，可以在棋盘上逐步前进） */
+  function startBookPreview(move) {
+    const pos = App.game.positionAt(App.ply);
+    if (!pos.isLegal(move)) return;
+    App.preview = { basePly: App.ply, base: pos, side: pos.side, rank: -1, pv: [move], score: null, index: 0 };
+    App.selected = -1;
+    App.targets = [];
+    render();
+  }
   function stepPreview(d) {
     const pv = App.preview;
     if (!pv) return;
@@ -468,6 +518,14 @@
     for (const side of [pos.side, -pos.side]) {
       if (a && a.points && a.points[ply] && side === pos.side) continue; // 整局分析里已有
       const id = sideId(side);
+      // 另一方正在被将军时，“假设轮到它走”的局面不可能出现，不去算
+      if (side !== pos.side && B.inCheck(pos.st, -side)) {
+        if (App.live[id] !== IMPOSSIBLE) {
+          App.live[id] = IMPOSSIBLE;
+          changed = true;
+        }
+        continue;
+      }
       const key = `${pos.key}:${pos.lock}:${side}`;
       const cached = liveCache.get(key);
       if (cached) {
@@ -1131,6 +1189,9 @@
 
   function readSettings(content) {
     return {
+      engineMode: $('#set-engine-mode', content).value,
+      enginePath: $('#set-engine-path', content).value.trim(),
+      showBook: $('#set-showbook', content).checked,
       multiPv: +$('#set-multipv', content).value || 3,
       liveTime: +$('#set-livetime', content).value || 800,
       autoLive: $('#set-autolive', content).checked,
@@ -1149,6 +1210,15 @@
     const s = App.settings;
     const content = html(`
       <div class="settings-section"><h4>引擎</h4>
+        <div class="field"><span>用哪个引擎分析</span>
+          <select id="set-engine-mode">
+            <option value="auto">自动（有皮卡鱼就用皮卡鱼）</option>
+            <option value="external">只用外部引擎（皮卡鱼）</option>
+            <option value="builtin">只用内置引擎</option>
+          </select></div>
+        <div class="field"><span>外部引擎路径（留空则自动查找本机的鲨鱼象棋）</span><input type="text" id="set-engine-path" placeholder="例如 C:\\…\\鲨鱼象棋\\engine\\pikafish\\pikafish-vnni512.exe" spellcheck="false"></div>
+        <div class="row"><button class="btn sm" id="set-engine-check">检测外部引擎</button><span class="note" id="set-engine-result">皮卡鱼棋力远高于内置引擎，本机装了鲨鱼象棋时推荐使用。</span></div>
+        <label class="check"><input type="checkbox" id="set-showbook"> 显示开局谱（这个局面在大师对局里常见的走法）</label>
         <div class="field"><span>每个局面给出几个候选着法</span>
           <select id="set-multipv"><option value="1">1 个（最快）</option><option value="2">2 个</option><option value="3">3 个（推荐）</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
         <div class="field"><span>浏览时每个局面的思考时间（双方各算一次）</span>
@@ -1176,6 +1246,40 @@
     $('#set-hint', content).textContent = presetOf(s.apiPreset).hint || '';
     $('#set-multipv', content).value = String(s.multiPv);
     $('#set-livetime', content).value = String(s.liveTime);
+    $('#set-engine-mode', content).value = s.engineMode || 'auto';
+    $('#set-engine-path', content).value = s.enginePath || '';
+    $('#set-showbook', content).checked = s.showBook !== false;
+    const engineOut = $('#set-engine-result', content);
+    const showEngineInfo = info => {
+      engineOut.className = 'note' + (info && info.available ? '' : ' warn');
+      engineOut.style.color = info && info.available ? '#2f7a44' : '';
+      engineOut.textContent = !info
+        ? '外部引擎不可用：' + (Engine.externalError || '未知原因')
+        : info.available
+          ? '可用：' + (info.name || '皮卡鱼') + '（' + info.source + '）'
+          : '没有找到外部引擎：' + (Engine.externalError || '可手动填写路径，或只用内置引擎');
+    };
+    showEngineInfo(Engine.probeInfo);
+    $('#set-engine-check', content).onclick = async () => {
+      const btn = $('#set-engine-check', content);
+      btn.disabled = true;
+      engineOut.className = 'note';
+      engineOut.textContent = '正在检测…';
+      try {
+        Engine.configure({ mode: $('#set-engine-mode', content).value || 'auto', path: $('#set-engine-path', content).value.trim() });
+        const info = await Engine.probe(true);
+        showEngineInfo(info);
+        if (info && info.available) {
+          // 只探测文件不算数：让引擎真的搜一次，确认能启动
+          const t0 = Date.now();
+          const res = await Engine.analyze({ position: App.game.positionAt(App.ply), multiPv: 1, timeMs: 400 }).catch(e => ({ error: e }));
+          if (res && res.error) engineOut.textContent = '找到了引擎文件，但启动失败：' + res.error.message;
+          else engineOut.textContent = '可用：' + (Engine.name || '皮卡鱼') + '，' + (Date.now() - t0) + ' 毫秒内完成一次搜索';
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    };
     $('#set-autolive', content).checked = !!s.autoLive;
     $('#set-autoanalyze', content).checked = !!s.autoAnalyze;
     $('#set-hints', content).checked = s.showHints !== false;
@@ -1215,12 +1319,20 @@
               toast(e.message, 'error');
               return false;
             }
-            const engineChanged = next.multiPv !== App.settings.multiPv || next.liveTime !== App.settings.liveTime;
+            const engineChanged = next.multiPv !== App.settings.multiPv || next.liveTime !== App.settings.liveTime ||
+              next.engineMode !== App.settings.engineMode || next.enginePath !== App.settings.enginePath;
             const wasAuto = App.settings.autoLive;
             App.settings = Object.assign({}, App.settings, next);
             persistSettings();
             syncSettingsUI();
-            if (engineChanged) liveCache.clear();
+            if (engineChanged) {
+              liveCache.clear();
+              Engine.configure({ mode: next.engineMode, path: next.enginePath });
+              Engine.probe(true).then(() => {
+                render();
+                scheduleLive();
+              });
+            }
             render();
             if (!wasAuto && next.autoLive) scheduleLive();
             toast('设置已保存', 'ok');
@@ -1342,6 +1454,11 @@
     });
     for (const id of ['red', 'black']) {
       $('#lines-' + id).addEventListener('click', e => {
+        const book = e.target.closest('.book-mv');
+        if (book) {
+          startBookPreview(+book.dataset.move);
+          return;
+        }
         const line = e.target.closest('.line');
         if (line) startPreview(line.dataset.side, +line.dataset.rank);
       });

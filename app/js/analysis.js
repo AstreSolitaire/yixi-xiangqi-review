@@ -23,6 +23,9 @@
 
   function classify(loss, ctx) {
     if (ctx.terminal) return ctx.reason === 'stalemate' ? 'stalemate' : 'mate';
+    // 局面已经分出胜负（差 10 分以上）：这时每一着损失都很大，但已经没有选择余地，
+    // 再逐指标成“败着”只会淹没真正的问题手
+    if (ctx.decided) return ctx.isBest ? 'best' : 'ok';
     if (ctx.onlyMove) return 'only';
     let type = 'losing';
     for (const [limit, name] of LEVELS) {
@@ -74,6 +77,7 @@
       const status = game.statusAt(i + 1);
       const best = point.lines[0] || null;
       const second = point.lines[1] || null;
+      const isBest = !!best && best.move === game.moves[i].move;
       const type = classify(loss, {
         terminal: status.over,
         reason: status.reason,
@@ -81,6 +85,8 @@
         gap: best && second ? best.score - second.score : 0,
         gain: U.isMateScore(after) && !U.isMateScore(before) ? 0 : after - before, // 走出连杀不算“白捡便宜”
         evalBefore: before,
+        decided: Math.abs(before) >= 1000, // 走这步之前已经不是胜负未定的局面
+        isBest,
         depth: point.depth || 0
       });
       const acc = moveAccuracy(before, after);
@@ -88,7 +94,7 @@
         loss, type, label: TYPES[type], acc,
         before: evals[i], after: evals[i + 1],
         best: best ? best.move : -1,
-        isBest: !!best && best.move === game.moves[i].move
+        isBest
       });
       stats[who].accuracy += acc;
       stats[who].count++;
