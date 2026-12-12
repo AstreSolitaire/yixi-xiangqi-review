@@ -313,7 +313,8 @@
   function bookRow(pos) {
     if (App.settings.showBook === false || !XQ.Book || !XQ.Book.entries) return '';
     const info = XQ.Book.lookup(pos);
-    if (!info) return '';
+    // 只有一盘棋走过的局面算不上“大家都这么走”，不显示
+    if (!info || info.games < 2) return '';
     const chips = info.moves.slice(0, 5).map(m =>
       `<button class="book-mv" data-move="${m.move}" title="在棋盘上预演这一着（${m.games} 盘走过）">${esc(m.chinese)}<i>${m.share}%</i></button>`
     ).join('');
@@ -321,7 +322,8 @@
     const board = B.toFEN(pos.st).split(' ')[0];
     const initial = board === B.INITIAL_FEN.split(' ')[0];
     const name = info.name && !initial ? `<span class="book-name">${esc(info.name)}</span>` : '';
-    return `<div class="book-row"><span class="book-title">开局谱</span>${name}${chips}</div>`;
+    const games = `<span class="book-games">${info.games} 盘</span>`;
+    return `<div class="book-row"><span class="book-title">开局谱</span>${name}${chips}${games}</div>`;
   }
 
   function renderPreviewBar() {

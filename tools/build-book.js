@@ -30,6 +30,8 @@ const MIN_WEIGHT = +opt('min-weight', 2);
 const ENGINE = opt('engine', '');
 const DEPTH = +opt('depth', 14);
 const DROP = +opt('drop', 120);
+// 支持度足够高的局面（例如已有三盘以上大师对局）不再逐个核对，省下大量时间
+const VET_ABOVE = +opt('vet-above', 9);
 
 const ENTITIES = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
 const unescape = s => String(s).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
@@ -99,7 +101,7 @@ function record(book, game) {
     const key = pos.key + ':' + pos.lock;
     let entry = book.get(key);
     if (!entry) {
-      entry = { moves: new Map(), names: new Map(), weight: 0, fen: B.toFEN(pos.st) };
+      entry = { moves: new Map(), names: new Map(), weight: 0, games: 0, fen: B.toFEN(pos.st) };
       book.set(key, entry);
     }
     const mv = entry.moves.get(move) || { move, weight: 0, games: 0 };
@@ -107,6 +109,7 @@ function record(book, game) {
     mv.games++;
     entry.moves.set(move, mv);
     entry.weight += game.weight;
+    entry.games++;
     if (game.opening) entry.names.set(game.opening, (entry.names.get(game.opening) || 0) + 1 + (game.weight >= 3 ? 2 : 0));
     pos = pos.apply(move);
   }
@@ -139,7 +142,7 @@ async function main() {
         .slice(0, 6)
         .map(m => ({ iccs: moveIccs(m.move), move: m.move, weight: m.weight, games: m.games, share: Math.round((m.weight / total) * 100) }));
       const name = [...e.names.entries()].sort((a, b) => b[1] - a[1])[0];
-      return { key, fen: e.fen, weight: e.weight, name: name ? name[0] : '', moves };
+      return { key, fen: e.fen, weight: e.weight, games: e.games, name: name ? name[0] : '', moves };
     });
 
   if (ENGINE) {
@@ -154,7 +157,7 @@ async function main() {
     generatedAt: new Date().toISOString().slice(0, 10),
     plyLimit: PLIES,
     games: stats.games,
-    positions: entries.map(e => ({ k: e.key, f: e.fen, n: e.name, w: e.weight, m: e.moves.map(m => [m.iccs, m.weight, m.games, m.share]) }))
+    positions: entries.map(e => ({ k: e.key, f: e.fen, n: e.name, w: e.weight, g: e.games, m: e.moves.map(m => [m.iccs, m.weight, m.games, m.share]) }))
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(out));
@@ -173,8 +176,8 @@ async function vetWithEngine(entries) {
   const kept = [];
   let dropped = 0, checked = 0, skipped = 0;
   for (const e of entries) {
-    // 只有一种走法的局面没有可筛选的余地，直接保留，省掉一次引擎搜索
-    if (e.moves.length === 1) {
+    // 只有一种走法，或者很多盘棋都这么走：没有可筛选的余地，直接保留
+    if (e.moves.length === 1 || e.weight >= VET_ABOVE) {
       skipped++;
       kept.push(e);
       continue;

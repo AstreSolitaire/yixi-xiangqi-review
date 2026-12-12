@@ -19,7 +19,7 @@
     load() {
       if (this.entries) return Promise.resolve(true);
       if (this.loading) return this.loading;
-      this.loading = fetch('data/opening-book.json', { cache: 'force-cache' })
+      this.loading = fetch('data/opening-book.json', { cache: 'no-cache' })
         .then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
         .then(data => {
           const map = new Map();
@@ -28,6 +28,7 @@
               name: e.n || '',
               fen: e.f || '',
               weight: e.w || 0,
+              games: e.g || 0,
               moves: (e.m || []).map(([iccs, weight, games, share]) => ({
                 iccs, weight, games, share, move: iccsToMove(iccs)
               })).filter(m => m.move >= 0)
@@ -44,7 +45,7 @@
       return this.loading;
     },
 
-    /* 返回这个局面的谱着信息：{ name, moves: [{move, chinese, share, games}], weight } 或 null */
+    /* 返回这个局面的谱着信息：{ name, games, moves: [{move, chinese, share, games}], weight } 或 null */
     lookup(pos) {
       if (!this.entries || !pos) return null;
       const entry = this.entries.get(pos.key + ':' + pos.lock);
@@ -54,7 +55,7 @@
         .filter(m => pos.isLegal(m.move))
         .map(m => ({ move: m.move, chinese: N.moveToChinese(pos.st.sq, pos.side, m.move), share: m.share, games: m.games, weight: m.weight }));
       if (!moves.length) return null;
-      return { name: entry.name, moves, weight: entry.weight };
+      return { name: entry.name, games: entry.games, moves, weight: entry.weight };
     },
 
     /* 是否是这个局面的主要谱着（用来标记“谱”字） */

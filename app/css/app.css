@@ -344,6 +344,7 @@ label { font-size: 13px; }
 .book-mv { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; border: 1px solid #d8c9a4; border-radius: 12px; background: #fffdf6; color: #4a3d22; font-family: var(--kai); font-size: 15px; line-height: 1.5; cursor: pointer; }
 .book-mv:hover { background: #fff3d6; border-color: #c8a75c; }
 .book-mv i { font-style: normal; font-size: 10px; color: #9a8158; font-family: var(--sans, sans-serif); }
+.book-row .book-games { margin-left: auto; font-size: 11px; color: #9a8158; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 .engine-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); padding: 2px 4px 6px; }
 .engine-foot .bar { display: inline-block; width: 90px; height: 6px; background: #e9e1cf; border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
