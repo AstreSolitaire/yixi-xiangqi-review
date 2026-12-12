@@ -305,12 +305,13 @@
     const items = info.lines.map((l, i) => {
       const names = Analysis.describePv(App.game, App.ply, l.pv, 12, side);
       const on = pv && pv.side === side && pv.rank === i;
+      // 分值按走棋方视角显示（+ 表示这一方好），与“谁排在上面”一致
       return `<div class="line ${id}${on ? ' previewing' : ''}" data-side="${id}" data-rank="${i}" title="点击在棋盘上预演这条变化">
-        <div class="line-top"><span class="rank">${i + 1}</span><span class="mvn">${esc(names[0] || '')}</span><span class="score">${esc(U.fmtScore(l.score))}<span class="depth">深度 ${l.depth}</span></span></div>
+        <div class="line-top"><span class="rank">${i + 1}</span><span class="mvn">${esc(names[0] || '')}</span><span class="score">${esc(U.fmtScore(l.score * side))}<span class="depth">深度 ${l.depth}</span></span></div>
         <div class="pv">${esc(names.join('　'))}</div></div>`;
     });
     const src = data.source === 'game' ? '来自整局分析' : data.final ? '引擎分析' : '计算中';
-    const foot = `<div class="hint">${src} · 深度 ${info.depth}${info.nodes ? ' · ' + U.fmtNum(info.nodes) + ' 节点' : ''}</div>`;
+    const foot = `<div class="hint">${src} · 深度 ${info.depth}${info.nodes ? ' · ' + U.fmtNum(info.nodes) + ' 节点' : ''} · 分值以${side > 0 ? '红' : '黑'}方视角</div>`;
     box.innerHTML = (toMove ? bookRow(pos) : '') + items.join('') + foot;
   }
 

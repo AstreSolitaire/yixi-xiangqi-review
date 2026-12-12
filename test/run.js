@@ -457,6 +457,18 @@ if (want('engine')) {
       }
     }
   });
+  test('候选着法按“对走棋方有利”排序：黑方走棋时也是最好的排第一', () => {
+    const pos = layout('b', [0, 3, 'k'], [0, 4, 'a'], [5, 4, 'r'], [6, 4, 'p'], [7, 4, 'P'], [9, 0, 'R'], [9, 4, 'K']);
+    const res = searchPos(pos, { multiPv: 3, timeMs: 800 });
+    eq(res.lines.length, 3, '候选数');
+    // 输出分值是红方视角：对黑方越有利越靠前，所以分值应当是递增的
+    for (let i = 1; i < res.lines.length; i++) {
+      ok(res.lines[i - 1].score <= res.lines[i].score, `第 ${i} 与第 ${i + 1} 条：黑方视角应递减（红方视角递增）`);
+    }
+    // 首选着法也应当是黑方真正最好的那一着（用更长时间复核）
+    const slow = searchPos(pos, { multiPv: 1, timeMs: 2500 });
+    eq(res.lines[0].move, slow.lines[0].move, '首选着法应与单线深入搜索一致');
+  });
   test('初始局面首选着法合理', () => {
     const res = searchPos(B.Position.initial(), { multiPv: 5, timeMs: 1500 });
     const s = B.parseFEN(B.INITIAL_FEN).sq;

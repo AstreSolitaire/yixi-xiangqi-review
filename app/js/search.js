@@ -208,13 +208,14 @@
     return out;
   }
 
-  // 输出前按分数稳定排序：中途停止时各候选的搜索深度不同，构造顺序不保证分数单调
+  /* 输出前排序：按“对走棋方的好坏”从好到差（第一名就是该方最好的着法），
+   * 输出里的 score 仍统一换算成红方视角，供记谱、局势图和整局分析使用。 */
   function pack(list) {
     const side = S.rootSide;
     return list
-      .map((r, i) => ({ move: r.move, score: r.score * side, depth: r.depth, pv: r.pv.slice(), order: i }))
-      .sort((a, b) => b.score - a.score || a.order - b.order)
-      .map((l, i) => { delete l.order; l.rank = i; return l; });
+      .map((r, i) => ({ move: r.move, score: r.score * side, depth: r.depth, pv: r.pv.slice(), order: i, own: r.score }))
+      .sort((a, b) => b.own - a.own || a.order - b.order)
+      .map((l, i) => { delete l.order; delete l.own; l.rank = i; return l; });
   }
 
   // 自上次调用以来是否有新结果
