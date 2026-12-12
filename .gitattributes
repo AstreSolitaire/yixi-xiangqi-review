@@ -1,0 +1,5 @@
+# 文本文件在仓库里统一用 LF，检出时按各平台习惯处理
+* text=auto
+
+# Windows 批处理必须保持 CRLF，否则 cmd.exe 可能执行异常
+*.bat text eol=crlf

@@ -1,0 +1,10 @@
+# 依赖与构建产物
+node_modules/
+release/
+
+# 日志与编辑器文件
+*.log
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

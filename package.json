@@ -1,0 +1,81 @@
+{
+  "name": "yixi-xiangqi-review",
+  "productName": "弈析象棋复盘助手",
+  "version": "1.0.0",
+  "description": "中国象棋复盘分析软件：引擎多线分析、局势曲线、棋谱管理、AI 教练建议",
+  "license": "MIT",
+  "author": {
+    "name": "弈析"
+  },
+  "private": true,
+  "homepage": "https://github.com/AstreSolitaire/yixi-xiangqi-review#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AstreSolitaire/yixi-xiangqi-review.git"
+  },
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "serve": "node lib/start.js",
+    "test": "node test/run.js && node test/record.js && node test/server.js && node test/llm.js",
+    "icon": "node tools/make-icon.js",
+    "samples": "node tools/gen-samples.js",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.yixi.xiangqi",
+    "productName": "弈析象棋复盘助手",
+    "copyright": "MIT License",
+    "asarUnpack": [
+      "app/**/*",
+      "lib/**/*"
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "app/**/*",
+      "lib/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "弈析象棋复盘助手",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "language": "2052",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "${productName}-${version}-安装程序.${ext}"
+    }
+  }
+}

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>弈析 · 中国象棋复盘助手</title>
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="assets/icon.png" alt="">
+    <div class="brand-text"><strong>弈析</strong><span>中国象棋复盘助手</span></div>
+  </div>
+  <div class="toolbar">
+    <button class="btn" data-act="new">新对局</button>
+    <button class="btn" data-act="import">导入棋谱</button>
+    <button class="btn" data-act="save">保存棋谱</button>
+    <button class="btn" data-act="library">棋谱库</button>
+    <button class="btn" data-act="setup">摆局 / FEN</button>
+    <button class="btn" data-act="help" title="使用说明">说明</button>
+    <button class="btn" data-act="settings" title="设置">设置</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel game-panel">
+    <div class="game-info">
+      <div class="player" id="player-black">
+        <span class="stone black">將</span>
+        <div class="player-text"><b id="black-name">黑方</b><small id="black-acc"></small></div>
+      </div>
+      <div class="game-meta">
+        <span id="game-meta">新对局</span>
+        <button class="link" id="btn-edit-info" title="编辑对局信息">编辑</button>
+      </div>
+      <div class="player" id="player-red">
+        <span class="stone red">帥</span>
+        <div class="player-text"><b id="red-name">红方</b><small id="red-acc"></small></div>
+      </div>
+    </div>
+    <ol class="move-list" id="move-list"></ol>
+    <div class="nav">
+      <button data-nav="start" title="回到开局 (Home)">⏮</button>
+      <button data-nav="prev" title="上一着 (←)">◀</button>
+      <button data-nav="play" id="btn-play" title="自动播放 (空格)">▶</button>
+      <button data-nav="next" title="下一着 (→)">▶</button>
+      <button data-nav="end" title="跳到终局 (End)">⏭</button>
+      <span class="spacer"></span>
+      <button data-nav="undo" title="悔棋（删掉最后一着）">悔棋</button>
+      <button data-nav="flip" title="翻转棋盘 (F)">翻转</button>
+    </div>
+  </aside>
+
+  <section class="panel board-panel">
+    <div class="board-row">
+      <div class="evalbar" title="红方（下）与黑方（上）的胜率">
+        <div class="evalbar-black"></div>
+        <div class="evalbar-red" id="evalbar-red"></div>
+      </div>
+      <div class="board-wrap" id="board-wrap"><div id="board"></div></div>
+      <div class="board-side">
+        <span id="evalbar-text">50%</span>
+      </div>
+    </div>
+    <div class="preview-bar" id="preview-bar" hidden>
+      <span class="preview-label">预演</span>
+      <div class="preview-pv" id="preview-pv"></div>
+      <div class="preview-ctrl">
+        <button class="btn sm" data-preview="prev" title="上一步">◀</button>
+        <button class="btn sm" data-preview="next" title="下一步">▶</button>
+        <button class="btn sm primary" data-preview="play" id="btn-preview-play">走出此着</button>
+        <button class="btn sm" data-preview="exit" title="退出预演 (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span class="status-main" id="status-main">轮到红方行棋</span>
+      <span class="status-sub" id="status-sub"></span>
+    </div>
+  </section>
+
+  <aside class="panel side-panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="engine">引擎分析</button>
+      <button class="tab" data-tab="graph">局势图</button>
+      <button class="tab" data-tab="coach">AI 教练</button>
+    </div>
+
+    <div class="tab-body" id="tab-engine">
+      <div class="side-block" id="block-red">
+        <div class="side-head"><span class="dot red"></span><b>红方最佳走法</b><span class="turn-tag" id="turn-red"></span></div>
+        <div class="lines" id="lines-red"></div>
+      </div>
+      <div class="side-block" id="block-black">
+        <div class="side-head"><span class="dot black"></span><b>黑方最佳走法</b><span class="turn-tag" id="turn-black"></span></div>
+        <div class="lines" id="lines-black"></div>
+      </div>
+      <div class="engine-foot">
+        <span id="engine-status">引擎就绪</span>
+        <button class="btn sm" id="btn-analyze-now" title="立即分析当前局面，红黑双方各给出几个候选着法">分析此局面</button>
+      </div>
+    </div>
+
+    <div class="tab-body" id="tab-graph" hidden>
+      <div class="graph-tools">
+        <label>分析速度
+          <select id="analysis-speed">
+            <option value="150">快速</option>
+            <option value="400">标准</option>
+            <option value="1200">深入</option>
+          </select>
+        </label>
+        <button class="btn" id="btn-cancel-analysis" hidden>停止</button>
+        <button class="btn primary" id="btn-analyze">分析整局</button>
+      </div>
+      <div class="progress" id="analysis-progress" hidden><div class="bar"></div><span></span></div>
+      <div class="graph-wrap"><canvas id="eval-graph"></canvas></div>
+      <div class="legend">
+        <span><i class="sw best"></i>最佳</span><span><i class="sw good"></i>好棋</span><span><i class="sw ok"></i>一般</span>
+        <span><i class="sw inaccuracy"></i>欠妥</span><span><i class="sw mistake"></i>失误</span><span><i class="sw blunder"></i>大失误</span><span><i class="sw losing"></i>败着</span>
+      </div>
+      <div class="moments">
+        <h4>复盘要点 <small>（点击可跳到该着）</small></h4>
+        <div id="moments-list" class="moments-list"><div class="placeholder">分析整局后，这里会列出关键着法与双方吻合度。</div></div>
+      </div>
+    </div>
+
+    <div class="tab-body" id="tab-coach" hidden>
+      <div class="api-status" id="api-status"></div>
+      <div class="coach-actions">
+        <button class="btn" data-coach="position">点评当前局面</button>
+        <button class="btn primary" data-coach="game">整局复盘建议</button>
+        <button class="btn" id="btn-stop-llm" hidden>停止生成</button>
+      </div>
+      <div class="coach-output" id="coach-output">
+        <div class="placeholder">
+          <p><b>AI 教练</b>会结合引擎分析结果，用通俗的语言点评局面、指出问题并给出训练建议。</p>
+          <p>需要联网并配置一个 AI 接口（OpenAI 兼容格式，如智谱 GLM、DeepSeek 等）。在<a class="link" id="link-settings">设置</a>里填写 API Key 即可使用。棋谱内容只会发送给你配置的服务商。</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div id="toast-root"></div>
+<div id="modal-root"></div>
+
+<script src="js/util.js"></script>
+<script src="js/board.js"></script>
+<script src="js/notation.js"></script>
+<script src="js/eval.js"></script>
+<script src="js/search.js"></script>
+<script src="js/record.js"></script>
+<script src="js/samples.js"></script>
+<script src="js/store.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/graph.js"></script>
+<script src="js/board-ui.js"></script>
+<script src="js/llm.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
